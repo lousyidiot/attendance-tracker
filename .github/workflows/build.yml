@@ -1,0 +1,68 @@
+name: Build Windows EXE
+
+# Triggers:
+#   - Push to main/master (automatic CI build)
+#   - Any version tag  (e.g. git tag v1.2.0 && git push --tags)
+#   - Manual "Run workflow" button in the Actions tab
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: PyInstaller — Windows x64
+    runs-on: windows-latest
+
+    steps:
+      # ── 1. Source ────────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── 2. Python ────────────────────────────────────────────────────────────
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      # ── 3. Dependencies ──────────────────────────────────────────────────────
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      # ── 4. Build ─────────────────────────────────────────────────────────────
+      - name: Build single-file EXE
+        run: pyinstaller attendance.spec
+
+      # ── 5. Smoke test (optional — checks the file exists) ───────────────────
+      - name: Verify output
+        run: |
+          if (Test-Path "dist\AttendanceDashboard.exe") {
+            $size = (Get-Item "dist\AttendanceDashboard.exe").Length / 1MB
+            Write-Host "Build OK — AttendanceDashboard.exe ($([math]::Round($size,1)) MB)"
+          } else {
+            Write-Error "Build FAILED — exe not found"
+            exit 1
+          }
+
+      # ── 6. Upload artifact ───────────────────────────────────────────────────
+      # The built .exe is available for 30 days under Actions → your run → Artifacts.
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AttendanceDashboard-windows-${{ github.sha }}
+          path: dist/AttendanceDashboard.exe
+          retention-days: 30
+
+      # ── 7. Attach to GitHub Release (only on version tags) ──────────────────
+      - name: Attach EXE to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AttendanceDashboard.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
